@@ -1,22 +1,24 @@
-// Devanture : liste des inscrits, réservée à qui a la clé ADMIN_KEY
-import { list } from '@vercel/blob';
+// Devanture : page Gestion. Inscrits, comptes et abonnés, réservé à qui a la clé ADMIN_KEY.
+import { admin, env, send } from './_lib.js';
 
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
   const key = req.headers['x-admin-key'] || (req.query && req.query.key) || '';
-  if (!process.env.ADMIN_KEY || key !== process.env.ADMIN_KEY) return res.status(401).json({ ok: false });
+  if (!env('ADMIN_KEY') || key !== env('ADMIN_KEY')) return send(res, 401, { ok: false });
   try {
-    const blobs = [];
-    let cursor;
-    do {
-      const r = await list({ prefix: 'inscrits/', cursor, limit: 1000 });
-      blobs.push(...r.blobs); cursor = r.hasMore ? r.cursor : undefined;
-    } while (cursor);
-    const rows = (await Promise.all(blobs.map(b => fetch(b.url).then(r => r.json()).catch(() => null)))).filter(Boolean);
-    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    return res.status(200).json({ ok: true, rows });
+    const db = admin();
+    const [s, p] = await Promise.all([
+      db.from('signups').select('at, source, email, prenom, ville').order('at', { ascending: false }).limit(5000),
+      db.from('profiles').select('created_at, email, prenom, ville, plan, sub_status').order('created_at', { ascending: false }).limit(5000)
+    ]);
+    if (s.error) throw s.error;
+    if (p.error) throw p.error;
+    const rows = [
+      ...p.data.map(x => ({ at: x.created_at, source: ['active', 'trialing', 'past_due'].includes(x.sub_status) ? 'abonne' : 'compte', email: x.email, prenom: x.prenom, ville: x.ville })),
+      ...s.data
+    ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return send(res, 200, { ok: true, rows });
   } catch (e) {
-    console.error('blob', e && e.message);
-    return res.status(500).json({ ok: false });
+    console.error('inscrits', e && e.message);
+    return send(res, 500, { ok: false });
   }
 }

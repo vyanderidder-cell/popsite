@@ -5,6 +5,8 @@ import { buildMockup, parseHours, STYLES, esc as E, slug, DAYS_FR } from './mock
 import { prospect, buildPrompt } from './texts.js';
 import { createRadar } from './radar.js';
 import { shareUrl, siteBase, qrSvg } from './share.js';
+import * as cloud from './cloud.js';
+const C = cloud.C;
 
 const ROOT = document.getElementById('app');
 const ROUTES = ['radar', 'suivi', 'tarifs', 'aide', 'connexion', 'inscription', 'compte', 'mentions', 'exemples', 'gestion'];
@@ -28,15 +30,36 @@ function save(now) {
   clearTimeout(saveT);
   const go = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
   if (now) go(); else saveT = setTimeout(go, 300);
+  if (C.ready && C.user) {
+    cloud.pushLeads(S.leads);
+    const pj = JSON.stringify(S.prefs);
+    if (C.profile && JSON.stringify(C.profile.prefs || {}) !== pj) cloud.saveProfile({ prefs: JSON.parse(pj) });
+  }
 }
 function saveRoads(r) { ROADS = r; try { localStorage.setItem(RKEY, JSON.stringify(r.map(x => ({ c: x.c, p: x.p.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]) })))); } catch (e) { try { localStorage.removeItem(RKEY); } catch (e2) { } } }
 function loadRoads() { if (ROADS) return ROADS; try { ROADS = JSON.parse(localStorage.getItem(RKEY)) || []; } catch (e) { ROADS = []; } return ROADS; }
 
 const LIM = { free: { scans: 1, maq: 1, list: 3 }, pro: { scans: 60, maq: 100, list: Infinity } };
-const isPro = () => S.plan === 'pro' || S.trialUntil > Date.now();
+// En ligne (C.ready), le compte, Pro et les compteurs viennent du serveur. En aperçu local, tout reste sur l'appareil.
+const isPro = () => C.ready ? cloud.isProProfile() : (S.plan === 'pro' || S.trialUntil > Date.now());
+const inTrial = () => C.ready ? !!(C.profile && C.profile.sub_status === 'trialing') : (S.plan !== 'pro' && S.trialUntil > Date.now());
+const trialUsed = () => C.ready ? !!(C.profile && C.profile.trial_used) : S.trialUsed;
 const lim = () => LIM[isPro() ? 'pro' : 'free'];
-const logged = () => !!(S.user && S.auth);
-function usage() { const m = new Date().toISOString().slice(0, 7); if (S.usage.m !== m) S.usage = { m, scans: 0, maq: 0 }; return S.usage; }
+const logged = () => C.ready ? !!(C.user && C.profile) : !!(S.user && S.auth);
+function usage() {
+  if (C.ready && C.user && C.usage) return C.usage;
+  const m = new Date().toISOString().slice(0, 7); if (S.usage.m !== m) S.usage = { m, scans: 0, maq: 0 }; return S.usage;
+}
+// compte un scan ou une maquette : sur le serveur si connecté, sinon sur l'appareil
+async function spend(kind) {
+  if (C.ready && C.user) {
+    const r = await cloud.consume(kind);
+    if (r.error) { toast('Le serveur ne répond pas. Réessaie dans un instant.'); return null; }
+    return !!r.ok;
+  }
+  const u = usage(); if (u[kind] >= lim()[kind]) return false; u[kind]++; return true;
+}
+const planLabel = () => isPro() ? (inTrial() ? 'Essai Pro' : 'Pro') : 'Gratuit';
 
 const STATUS = [['a_montrer', 'À montrer'], ['montree', 'Montrée'], ['a_relancer', 'À relancer'], ['vendue', 'Vendue'], ['refus', 'Pas intéressé']];
 const ST_LABEL = Object.fromEntries([...STATUS, ['a_un_site', 'A déjà un site']]);
@@ -96,14 +119,36 @@ function needAccount(why) {
 }
 function paywall(kind) {
   const txt = { scans: ['Ton scan gratuit est utilisé.', 'Avec Pro, tu lances 60 scans par mois, sur toutes les villes que tu veux.'], maq: ['Ta maquette gratuite est faite.', 'Avec Pro, tu fais popper 100 maquettes par mois, dans les 3 styles.'], list: ['Ce commerce est réservé à Pro.', 'La version gratuite montre les 3 meilleurs commerces de chaque scan. Pro les débloque tous.'] }[kind];
+  const tu = trialUsed();
   modal(`<p class="eyebrow">Devanture Pro · 14,99 € par mois</p><h2>${txt[0]}</h2><p>${txt[1]}</p>
-  <div class="ap-row">${S.trialUsed ? '' : '<button class="btn" type="button" data-trial>Essayer Pro 7 jours</button>'}<a class="btn ${S.trialUsed ? '' : 'ghost'}" href="#tarifs" data-close>Voir les tarifs</a></div>`,
-    (m, close) => { const b = m.querySelector('[data-trial]'); if (b) b.onclick = () => { close(); startTrial(); }; });
+  <div class="ap-row"><button class="btn" type="button" data-trial>${tu ? 'Passer Pro' : 'Essayer Pro 7 jours'}</button><a class="btn ghost" href="#tarifs" data-close>Voir les tarifs</a></div>
+  ${tu ? '' : '<p class="fine">7 jours offerts, puis 14,99 € par mois. Sans engagement : tu résilies en un clic avant la fin de l\'essai et tu ne paies rien.</p>'}`,
+    (m, close) => { const b = m.querySelector('[data-trial]'); if (b) b.onclick = () => { close(); goPro(); }; });
 }
 function startTrial() {
   if (!logged()) { needAccount('Crée ton compte pour lancer l\'essai.'); return; }
+  if (C.ready) { goPro(); return; }
   if (S.trialUsed) { toast('Ton essai a déjà été utilisé'); return; }
   S.trialUsed = true; S.trialUntil = Date.now() + 7 * 864e5; save(true); paintTop(); toast('Pro activé pour 7 jours'); render(route());
+}
+// passer Pro : page de paiement Stripe (essai de 7 jours inclus s'il n'a jamais servi)
+let paying = false;
+async function goPro() {
+  if (!logged()) { needAccount('Crée ton compte pour passer Pro.'); return; }
+  if (isPro()) { go('compte'); return; }
+  if (!C.ready || !C.payments) { payModal(); return; }
+  if (paying) return; paying = true; toast('Ouverture du paiement sécurisé…');
+  try {
+    const r = await cloud.checkout();
+    if (r.ok && r.url) { location.href = r.url; return; }
+    toast(r.status === 409 ? 'Tu es déjà Pro' : 'Le paiement n\'a pas pu s\'ouvrir. Réessaie.');
+  } catch (e) { toast('Le paiement n\'a pas pu s\'ouvrir. Réessaie.'); }
+  paying = false;
+}
+async function openPortal() {
+  toast('Ouverture de ton espace abonnement…');
+  try { const r = await cloud.portal(); if (r.ok && r.url) { location.href = r.url; return; } } catch (e) { }
+  toast('L\'espace abonnement n\'a pas pu s\'ouvrir. Réessaie.');
 }
 function payModal() {
   modal(`<p class="eyebrow">Passer Pro</p><h2>Le paiement en ligne arrive très vite.</h2><p>On branche le paiement sécurisé dans les prochains jours. Laisse ton e-mail : tu seras prévenu en premier${S.trialUsed ? '' : ', et en attendant tu peux tester Pro gratuitement pendant 7 jours'}.</p>
@@ -131,10 +176,10 @@ ROOT.innerHTML = `
 const VIEW = $('#ap-view');
 function paintTop() {
   const p = $('#ap-plan'), pro = isPro();
-  p.textContent = pro ? (S.plan === 'pro' ? 'Pro' : 'Essai Pro') : 'Gratuit'; p.classList.toggle('pro', pro); p.href = pro ? '#compte' : '#tarifs';
+  p.textContent = planLabel(); p.classList.toggle('pro', pro); p.href = pro ? '#compte' : '#tarifs';
   const nd = logged() ? dues().length : 0;
   $$('[data-r="suivi"]').forEach(a => { let b = a.querySelector('.ap-dot'); if (nd) { if (!b) { b = document.createElement('b'); b.className = 'ap-dot'; a.appendChild(b); } b.textContent = nd; b.title = nd + ' relance(s) aujourd\'hui'; } else if (b) b.remove(); });
-  $('#ap-me').innerHTML = logged() ? `<a class="ap-me" href="#compte" aria-label="Mon compte">${E((S.user.prenom || '?').charAt(0).toUpperCase())}</a>` : '<a class="btn ghost small" href="#connexion">Connexion</a>';
+  $('#ap-me').innerHTML = logged() ? `<a class="ap-me" href="#compte" aria-label="Mon compte">${E(((S.user && S.user.prenom) || '?').charAt(0).toUpperCase())}</a>` : '<a class="btn ghost small" href="#connexion">Connexion</a>';
 }
 ROOT.addEventListener('click', e => {
   const h = e.target.closest('[data-act="home"]');
@@ -289,7 +334,7 @@ async function doScan(radar) {
     RS.step = 4;
     S.scan = { label: res.demo ? res.label : place.label, sub: place.sub || '', center: res.center, radius: res.radius, items: res.items, demo: res.demo, at: res.at };
     S.scan.items.forEach(it => { if (!it.city) it.city = res.demo ? 'Saint-Pop' : place.label; const L = S.leads[it.id]; if (L && L.status === 'a_un_site') it.web = 'site'; });
-    if (!res.demo && res.items.some(isTarget)) usage().scans++;
+    if (!res.demo && res.items.some(isTarget)) await spend('scans');
     saveRoads(res.roads); save(true);
     RS.place = { ...place, label: S.scan.label }; q.value = S.scan.label; RS.group = 'all';
     applyLocks();
@@ -428,11 +473,15 @@ function pMaquette(L) {
     P.innerHTML = `<div class="mq-lock" style="border-color:var(--line);background:none"><p class="eyebrow">Étape 1</p><h2 class="ap-h2">Fais popper son site.</h2>
     <p class="ap-sub">Devanture reprend le nom, l'adresse, le téléphone et les horaires trouvés sur OpenStreetMap, choisit les textes selon l'activité et monte une maquette complète. Tu ajustes tout ensuite.</p>
     <div class="ap-row"><button class="btn" type="button" id="mq-go">Faire popper la maquette</button><span class="rd-quota">${isPro() ? `<b>${left}</b> maquettes restantes ce mois-ci` : `Gratuit · <b>${left}</b> maquette restante`}</span></div></div>`;
-    $('#mq-go').onclick = () => {
+    $('#mq-go').onclick = async e => {
       if (!logged()) { needAccount('Crée ton compte pour faire popper ta maquette.'); return; }
       if (usage().maq >= lim().maq) { paywall('maq'); return; }
+      const btn = e.currentTarget; btn.disabled = true;
+      const okq = await spend('maq'); btn.disabled = false;
+      if (okq === null) return;
+      if (!okq) { paywall('maq'); return; }
       L.f = defaultsFor(L); L.mockAt = Date.now(); if (L.status === 'nouveau') L.status = 'a_montrer';
-      usage().maq++; keepLead(L); save(true);
+      keepLead(L); save(true);
       $$('#fc-st button').forEach(x => x.setAttribute('aria-pressed', x.dataset.s === L.status));
       pMaquette(L); toast('Maquette prête');
     };
@@ -591,7 +640,7 @@ function vTarifs() {
   <div class="plans">
     <article class="plan"><h3>Gratuit</h3><p class="price">0 €</p><ul><li>1 scan de zone par mois</li><li>Les 3 meilleurs commerces visibles</li><li>1 maquette par mois</li><li>Scripts de prospection</li></ul>${logged() ? '<a class="btn ghost" href="#radar">Ouvrir le radar</a>' : '<a class="btn ghost" href="#inscription">Commencer</a>'}</article>
     <article class="plan pro"><h3>Pro</h3><p class="price">14,99 € <small>par mois</small></p><ul><li>Tous les commerces de chaque scan</li><li>60 scans et 100 maquettes par mois</li><li>3 styles de maquette</li><li>Mode boutique à montrer sur ton téléphone</li><li>Prompt de construction pour ton IA</li><li>Suivi : à montrer, montrée, vendue</li></ul>
-    ${pro ? `<span class="btn" aria-disabled="true">${S.plan === 'pro' ? 'Tu es Pro' : 'Essai en cours'}</span>` : '<button class="btn" type="button" id="tf-pro">Passer Pro</button>'}</article>
+    ${pro ? `<span class="btn" aria-disabled="true">${inTrial() ? 'Essai en cours' : 'Tu es Pro'}</span>` : `<button class="btn" type="button" id="tf-pro">${trialUsed() ? 'Passer Pro' : 'Essayer 7 jours gratuits'}</button>${trialUsed() ? '' : '<p class="fine">Puis 14,99 € par mois, sans engagement.</p>'}`}</article>
   </div>
   <table class="pg-cmp"><thead><tr><th>Ce qui change</th><th>Gratuit</th><th>Pro</th></tr></thead><tbody>
     <tr><td>Scans par mois</td><td>1</td><td class="y">60</td></tr><tr><td>Commerces visibles par scan</td><td>3</td><td class="y">Tous</td></tr>
@@ -603,9 +652,10 @@ function vTarifs() {
     <details open><summary>Je peux arrêter quand je veux ?</summary><p>Oui. Pro est sans engagement : tu arrêtes en un clic et tu repasses en gratuit à la fin du mois payé.</p></details>
     <details><summary>Devanture prend une commission sur mes ventes ?</summary><p>Non. Tu fixes ton prix, tu encaisses toi-même, Devanture ne touche rien sur tes sites vendus.</p></details>
     <details><summary>Les scans non utilisés sont reportés ?</summary><p>Non, les compteurs repartent à zéro le 1er de chaque mois.</p></details>
-    <details><summary>Comment je paie ?</summary><p>Par carte, avec un paiement sécurisé. Il arrive très bientôt ; en attendant, l'essai Pro de 7 jours te laisse tout tester.</p></details>
+    <details><summary>Comment je paie ?</summary><p>Par carte bancaire, sur la page de paiement sécurisée de Stripe : Devanture ne voit jamais ton numéro de carte. Les 7 premiers jours sont offerts la première fois ; tu peux résilier avant la fin de l'essai sans rien payer.</p></details>
+    <details><summary>Comment je résilie ?</summary><p>Dans Mon compte, « Gérer mon abonnement ». Tu gardes Pro jusqu'à la fin du mois déjà payé, puis tu repasses en gratuit.</p></details>
   </div></div></div>`;
-  const b = $('#tf-pro'); if (b) b.onclick = payModal;
+  const b = $('#tf-pro'); if (b) b.onclick = goPro;
 }
 
 /* ================= AIDE ================= */
@@ -635,7 +685,7 @@ function vAide() {
       <div class="faq">
         <details><summary>Pourquoi le radar ne trouve rien dans mon village ?</summary><p>OpenStreetMap est moins rempli à la campagne. Élargis le rayon à 3 ou 5 km, ou essaie la ville voisine.</p></details>
         <details><summary>Le scan dit que le serveur est saturé.</summary><p>Les serveurs publics d'OpenStreetMap sont partagés par tout le monde. Patiente une minute, ou réduis le rayon.</p></details>
-        <details><summary>Où sont gardées mes données ?</summary><p>Ton prénom et ton e-mail sont gardés sur notre serveur pour ton compte. Tes scans, maquettes et notes restent sur ton appareil ; la synchronisation entre téléphone et ordinateur arrive bientôt.</p></details>
+        <details><summary>Où sont gardées mes données ?</summary><p>Ton compte, tes commerces suivis, tes maquettes et tes notes sont enregistrés sur notre serveur (en Europe) : tu les retrouves sur ton téléphone comme sur ton ordinateur. Le dernier scan reste sur l'appareil où tu l'as lancé.</p></details>
         <details><summary>Le commerce n'a pas d'e-mail.</summary><p>C'est le cas le plus courant, et c'est tant mieux : passe le voir avec la maquette en mode boutique.</p></details>
       </div></section>
   </div></div></div>`;
@@ -647,24 +697,61 @@ function vAuth(kind) {
   if (logged()) { go('compte'); return; }
   const up = kind === 'inscription';
   const dots = [[22, 30], [64, 22], [70, 61], [35, 72], [52, 44], [18, 55]].map(([x, y]) => `<i style="left:${x}%;top:${y}%"></i>`).join('');
+  const online = C.ready;
+  const lk = 'style="font-size:inherit;text-transform:none;letter-spacing:0"';
   VIEW.innerHTML = `<div class="au">
   <div class="au-art"><div class="scope" aria-hidden="true">${dots}</div><p class="eyebrow" style="position:relative">${up ? 'Compte gratuit' : 'Bon retour'}</p><h2 class="ap-h1">${up ? 'Ton radar t\'attend.' : 'On reprend où tu en étais.'}</h2><p>${up ? '1 scan, 1 maquette, les scripts de prospection. Sans carte bancaire.' : 'Tes commerces, tes maquettes et ton suivi.'}</p></div>
   <div class="au-form"><form id="au-f" novalidate>
     <h1 class="ap-h2">${up ? 'Créer mon compte' : 'Connexion'}</h1>
-    <p class="ap-beta"><b>Bêta :</b> ton suivi et tes maquettes restent sur cet appareil pour l'instant. Ton prénom et ton e-mail nous servent à gérer ton compte et à te prévenir des nouveautés.</p>
+    ${online ? '' : '<p class="ap-beta"><b>Aperçu local :</b> ici, le compte reste sur cet appareil.</p>'}
     ${up ? '<label class="ap-field">Prénom<input class="ap-input" name="prenom" autocomplete="given-name" required></label>' : ''}
     <label class="ap-field">E-mail<input class="ap-input" name="email" type="email" autocomplete="email" required></label>
+    ${online ? `<label class="ap-field">Mot de passe${up ? ' (8 caractères minimum)' : ''}<input class="ap-input" name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="8" required></label>` : ''}
     ${up ? `<label class="ap-field">Ta ville (facultatif)<input class="ap-input" name="ville" autocomplete="address-level2"></label>
-    <label class="au-check"><input type="checkbox" name="cgu"><span>J'accepte les <a class="ap-link" href="#mentions" style="font-size:inherit;text-transform:none;letter-spacing:0">conditions d'utilisation</a>.</span></label>` : ''}
+    <label class="au-check"><input type="checkbox" name="cgu"><span>J'accepte les <a class="ap-link" href="#mentions" ${lk}>conditions d'utilisation</a> et la <a class="ap-link" href="#mentions" ${lk}>politique de confidentialité</a>.</span></label>` : ''}
     <input type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
     <p class="au-err" id="au-err" role="alert"></p>
     <button class="btn" type="submit">${up ? 'Créer mon compte' : 'Me connecter'}</button>
+    ${online && !up ? '<p class="fine" style="text-align:center"><button class="ap-link" type="button" id="au-forgot">Mot de passe oublié ?</button></p>' : ''}
     <p class="fine" style="text-align:center">${up ? 'Déjà un compte ? <a class="ap-link" href="#connexion">Connexion</a>' : 'Pas encore de compte ? <a class="ap-link" href="#inscription">Inscription</a>'}</p>
   </form></div></div>`;
-  $('#au-f').addEventListener('submit', e => {
-    e.preventDefault(); const fd = new FormData(e.target), err = $('#au-err');
+  const back = () => { let ret = ''; try { ret = sessionStorage.getItem('popsite:ret') || ''; sessionStorage.removeItem('popsite:ret'); } catch (e2) { } go(isAppRoute(ret) && !/connexion|inscription/.test(ret) ? ret : 'radar'); };
+  const fg = $('#au-forgot');
+  if (fg) fg.onclick = () => {
+    const pre = String(new FormData($('#au-f')).get('email') || '').trim();
+    modal(`<p class="eyebrow">Mot de passe oublié</p><h2>On t'envoie un lien.</h2><p>Clique le lien reçu par e-mail pour choisir un nouveau mot de passe.</p>
+    <form class="ap-row" id="fg-f" novalidate><input class="ap-input" style="flex:1 1 200px" type="email" name="email" value="${E(pre)}" placeholder="ton@email.fr" aria-label="Ton e-mail"><button class="btn" type="submit">Envoyer</button></form><p class="au-err" id="fg-err" role="alert"></p>`,
+      (m, close) => m.querySelector('#fg-f').addEventListener('submit', async ev => {
+        ev.preventDefault(); const em = String(new FormData(ev.target).get('email') || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { m.querySelector('#fg-err').textContent = 'Cette adresse n\'a pas l\'air valide.'; return; }
+        const r = await cloud.forgot(em);
+        if (r.error) { m.querySelector('#fg-err').textContent = r.error; return; }
+        close(); toast('Lien envoyé, regarde ta boîte mail');
+      }));
+  };
+  let busy = false;
+  $('#au-f').addEventListener('submit', async e => {
+    e.preventDefault(); const fd = new FormData(e.target), err = $('#au-err'); err.textContent = '';
     const email = String(fd.get('email') || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Cette adresse e-mail n\'a pas l\'air valide.'; return; }
+    if (online) {
+      if (fd.get('site') || busy) return;
+      const password = String(fd.get('password') || '');
+      if (password.length < 8) { err.textContent = 'Le mot de passe fait 8 caractères minimum.'; return; }
+      const prenom = String(fd.get('prenom') || '').trim(), ville = String(fd.get('ville') || '').trim();
+      if (up && !prenom) { err.textContent = 'Ton prénom, pour signer tes messages.'; return; }
+      if (up && !fd.get('cgu')) { err.textContent = 'Coche la case pour accepter les conditions.'; return; }
+      busy = true; const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+      const r = up ? await cloud.signUp({ email, password, prenom, ville }) : await cloud.signIn({ email, password });
+      busy = false; btn.disabled = false;
+      if (r.error) { err.textContent = r.error; return; }
+      if (up && r.confirm) {
+        VIEW.querySelector('.au-form').innerHTML = `<div style="display:flex;flex-direction:column;gap:14px"><p class="eyebrow">Presque fini</p><h1 class="ap-h2">Vérifie ta boîte mail.</h1><p class="ap-sub">On a envoyé un lien de confirmation à <b>${E(email)}</b>. Clique-le pour activer ton compte : tu reviendras ici, connecté.</p><p class="fine">Rien reçu ? Regarde dans les spams, ou attends une minute.</p></div>`;
+        return;
+      }
+      await afterLogin(); toast(up ? 'Bienvenue ' + prenom : 'Content de te revoir'); back();
+      return;
+    }
     if (up) {
       const prenom = String(fd.get('prenom') || '').trim();
       if (!prenom) { err.textContent = 'Ton prénom, pour signer tes messages.'; return; }
@@ -676,48 +763,104 @@ function vAuth(kind) {
       S.auth = true;
     }
     save(true); paintTop(); toast(up ? 'Bienvenue ' + S.user.prenom : 'Content de te revoir');
-    let ret = ''; try { ret = sessionStorage.getItem('popsite:ret') || ''; sessionStorage.removeItem('popsite:ret'); } catch (e2) { }
-    go(isAppRoute(ret) && !/connexion|inscription/.test(ret) ? ret : 'radar');
+    back();
   });
 }
 
+/* ---------------- compte en ligne : chargement, fusion, déconnexion ---------------- */
+// Au moment de la connexion : on récupère le compte et ses commerces, et on y ajoute ceux faits sur cet appareil avant.
+async function afterLogin() {
+  if (!C.ready || !C.user) return;
+  await cloud.refresh();
+  const P = C.profile; if (!P) return;
+  S.user = { prenom: P.prenom, email: P.email || C.user.email, ville: P.ville, tel: P.tel, since: Date.parse(P.created_at) || Date.now() };
+  S.auth = true;
+  if (P.prefs && Object.keys(P.prefs).length) S.prefs = { ...DEF.prefs, ...P.prefs, price: { ...DEF.prefs.price, ...(P.prefs.price || {}) } };
+  let remote = {};
+  try { remote = await cloud.loadLeads(); } catch (e) { toast('Tes commerces n\'ont pas pu être chargés. Recharge la page.'); return; }
+  const mine = S.ownerId === C.user.id ? S.leads : (S.ownerId ? {} : S.leads); // jamais les commerces d'un autre compte
+  const merged = { ...remote };
+  for (const [id, L] of Object.entries(mine || {})) if (!merged[id] || (L.updated || 0) > (merged[id].updated || 0)) merged[id] = L;
+  S.leads = merged; S.ownerId = C.user.id;
+  save(true); applyLocks(); paintTop();
+}
+async function logout(deleted) {
+  if (!deleted) { try { await cloud.flush(); } catch (e) { } }
+  await cloud.signOut();
+  S = JSON.parse(JSON.stringify(DEF)); ROADS = null;
+  try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { }
+  paintTop(); toast('Déconnecté'); go('radar');
+}
+function newPasswordModal() {
+  modal(`<p class="eyebrow">Nouveau mot de passe</p><h2>Choisis ton nouveau mot de passe.</h2>
+  <form id="np-f" novalidate style="display:flex;flex-direction:column;gap:12px"><input class="ap-input" type="password" name="password" autocomplete="new-password" minlength="8" placeholder="8 caractères minimum" aria-label="Nouveau mot de passe"><button class="btn" type="submit" style="align-self:flex-start">Enregistrer</button></form><p class="au-err" id="np-err" role="alert"></p>`,
+    (m, close) => m.querySelector('#np-f').addEventListener('submit', async ev => {
+      ev.preventDefault(); const pw = String(new FormData(ev.target).get('password') || '');
+      if (pw.length < 8) { m.querySelector('#np-err').textContent = '8 caractères minimum.'; return; }
+      const r = await cloud.setPassword(pw);
+      if (r.error) { m.querySelector('#np-err').textContent = r.error; return; }
+      close(); toast('Mot de passe changé');
+    }));
+}
+
 /* ================= COMPTE ================= */
+function subLine() {
+  const P = C.profile || {}, d = P.pro_until ? new Date(P.pro_until).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  if (!C.ready) return S.trialUntil > Date.now() && S.plan !== 'pro' ? `jusqu'au ${new Date(S.trialUntil).toLocaleDateString('fr-FR')}` : '';
+  if (P.sub_status === 'trialing') return d ? `essai gratuit jusqu'au ${d}, puis 14,99 € par mois` : 'essai gratuit en cours';
+  if (P.sub_status === 'active') return d ? `prochain renouvellement le ${d}` : '';
+  if (P.sub_status === 'past_due') return 'le dernier paiement a échoué : mets ta carte à jour';
+  if (isPro() && d) return `résilié, Pro jusqu'au ${d}`;
+  return '';
+}
 function vCompte() {
   if (!logged()) { try { sessionStorage.setItem('popsite:ret', 'compte'); } catch (e) { } go('connexion'); return; }
-  const u = usage(), l = lim(), U = S.user, pro = isPro();
+  const u = usage(), l = lim(), U = S.user, pro = isPro(), online = C.ready, P = C.profile || {};
   const meter = (a, b) => `<div class="meter"><i style="width:${Math.min(100, a / b * 100)}%"></i></div>`;
+  const hasSub = online && !!P.stripe_customer_id;
   VIEW.innerHTML = `<div class="ap-wrap pg">
   <div style="display:flex;flex-direction:column;gap:12px"><p class="eyebrow">Mon compte</p><h1 class="ap-h1">Salut ${E(U.prenom)}.</h1></div>
   <div class="ac">
     <div class="ap-box top-a"><h2 class="ap-h2">Abonnement</h2>
-      <p class="ap-row"><span class="ap-badge ${pro ? 'sold' : ''}">${S.plan === 'pro' ? 'Pro' : pro ? 'Essai Pro' : 'Gratuit'}</span>${S.trialUntil > Date.now() && S.plan !== 'pro' ? `<span class="fine">jusqu'au ${new Date(S.trialUntil).toLocaleDateString('fr-FR')}</span>` : ''}</p>
+      <p class="ap-row"><span class="ap-badge ${pro ? 'sold' : ''}">${planLabel()}</span><span class="fine">${E(subLine())}</span></p>
       <div class="ap-k">Scans ce mois-ci · ${u.scans} / ${l.scans}</div>${meter(u.scans, l.scans)}
       <div class="ap-k">Maquettes ce mois-ci · ${u.maq} / ${l.maq}</div>${meter(u.maq, l.maq)}
-      ${pro ? '' : `<div class="ap-row"><button class="btn small" type="button" id="ac-pro">Passer Pro</button>${S.trialUsed ? '' : '<button class="btn ghost small" type="button" id="ac-trial">Essai 7 jours</button>'}</div>`}
+      <div class="ap-row">${pro ? '' : `<button class="btn small" type="button" id="ac-pro">${trialUsed() ? 'Passer Pro' : 'Essayer Pro 7 jours'}</button>`}${hasSub ? '<button class="btn ghost small" type="button" id="ac-portal">Gérer mon abonnement</button>' : ''}</div>
+      ${hasSub ? '<p class="fine">Carte, factures, résiliation : tout se fait sur l\'espace sécurisé de Stripe.</p>' : ''}
     </div>
     <form class="ap-box" id="ac-f"><h2 class="ap-h2">Profil</h2>
       <label class="ap-field">Prénom<input class="ap-input" name="prenom" value="${E(U.prenom)}"></label>
-      <label class="ap-field">E-mail<input class="ap-input" name="email" type="email" value="${E(U.email)}"></label>
+      <label class="ap-field">E-mail<input class="ap-input" name="email" type="email" value="${E(U.email)}" ${online ? 'readonly aria-readonly="true"' : ''}></label>
       <label class="ap-field">Téléphone (pour tes messages)<input class="ap-input" name="tel" inputmode="tel" value="${E(U.tel || '')}"></label>
       <label class="ap-field">Ville<input class="ap-input" name="ville" value="${E(U.ville || '')}"></label>
       <button class="btn small" type="submit" style="align-self:flex-start">Enregistrer</button></form>
     <form class="ap-box" id="ac-p"><h2 class="ap-h2">Tes prix de vente</h2><p class="ap-sub" style="font-size:15px">Utilisés dans tes scripts et ton chiffre signé.</p>
       <div class="ap-row"><label class="ap-field" style="flex:1">Création (€)<input class="ap-input" name="creation" inputmode="numeric" value="${E(S.prefs.price.creation)}"></label><label class="ap-field" style="flex:1">Par mois (€)<input class="ap-input" name="mensuel" inputmode="numeric" value="${E(S.prefs.price.mensuel)}"></label></div>
       <button class="btn small" type="submit" style="align-self:flex-start">Enregistrer</button></form>
-    <div class="ap-box"><h2 class="ap-h2">Mode test</h2><p class="ap-sub" style="font-size:15px">Le paiement n'est pas encore branché. Active Pro sur cet appareil pour tout essayer.</p>
-      <label class="switch">Devanture Pro en mode test<input type="checkbox" id="ac-test" ${S.plan === 'pro' ? 'checked' : ''}></label></div>
-    <div class="ap-box full"><h2 class="ap-h2">Tes données</h2><p class="ap-sub" style="font-size:15px">Tout est gardé dans ce navigateur. Exporte-les avant de changer d'appareil.</p>
-      <div class="ap-row"><button class="btn ghost small" type="button" id="ac-exp">Copier mes données</button><button class="btn ghost small" type="button" id="ac-out">Me déconnecter</button><button class="ap-link" type="button" id="ac-del" style="color:#ff8f7a">Tout effacer</button></div></div>
+    ${online ? '' : `<div class="ap-box"><h2 class="ap-h2">Mode test</h2><p class="ap-sub" style="font-size:15px">Aperçu local : active Pro sur cet appareil pour tout essayer.</p>
+      <label class="switch">Devanture Pro en mode test<input type="checkbox" id="ac-test" ${S.plan === 'pro' ? 'checked' : ''}></label></div>`}
+    <div class="ap-box full"><h2 class="ap-h2">Tes données</h2><p class="ap-sub" style="font-size:15px">${online ? 'Ton compte et tes commerces sont enregistrés en ligne : tu les retrouves sur tous tes appareils.' : 'Tout est gardé dans ce navigateur. Exporte-les avant de changer d\'appareil.'}</p>
+      <div class="ap-row"><button class="btn ghost small" type="button" id="ac-exp">Copier mes données</button>${online ? '<button class="btn ghost small" type="button" id="ac-pw">Changer de mot de passe</button>' : ''}<button class="btn ghost small" type="button" id="ac-out">Me déconnecter</button><button class="ap-link" type="button" id="ac-del" style="color:#ff8f7a">${online ? 'Supprimer mon compte' : 'Tout effacer'}</button></div></div>
   </div></div>`;
-  const b1 = $('#ac-pro'); if (b1) b1.onclick = payModal;
-  const b2 = $('#ac-trial'); if (b2) b2.onclick = startTrial;
-  $('#ac-f').addEventListener('submit', e => { e.preventDefault(); const fd = new FormData(e.target); Object.assign(S.user, { prenom: String(fd.get('prenom')).trim() || S.user.prenom, email: String(fd.get('email')).trim().toLowerCase() || S.user.email, tel: String(fd.get('tel')).trim(), ville: String(fd.get('ville')).trim() }); save(true); paintTop(); toast('Profil enregistré'); });
+  const b1 = $('#ac-pro'); if (b1) b1.onclick = online ? goPro : startTrial;
+  const bp = $('#ac-portal'); if (bp) bp.onclick = openPortal;
+  const bw = $('#ac-pw'); if (bw) bw.onclick = newPasswordModal;
+  $('#ac-f').addEventListener('submit', async e => {
+    e.preventDefault(); const fd = new FormData(e.target);
+    const v = { prenom: String(fd.get('prenom')).trim() || S.user.prenom, tel: String(fd.get('tel')).trim().slice(0, 40), ville: String(fd.get('ville')).trim().slice(0, 80) };
+    if (!online) v.email = String(fd.get('email')).trim().toLowerCase() || S.user.email;
+    if (online && !(await cloud.saveProfile(v))) { toast('L\'enregistrement a échoué. Réessaie.'); return; }
+    Object.assign(S.user, v); save(true); paintTop(); toast('Profil enregistré');
+  });
   $('#ac-p').addEventListener('submit', e => { e.preventDefault(); const fd = new FormData(e.target); S.prefs.price = { creation: Math.max(0, parseInt(fd.get('creation'), 10) || 0), mensuel: Math.max(0, parseInt(fd.get('mensuel'), 10) || 0) }; save(true); toast('Prix enregistrés'); });
-  $('#ac-test').addEventListener('change', e => { S.plan = e.target.checked ? 'pro' : 'free'; applyLocks(); save(true); paintTop(); toast(e.target.checked ? 'Pro activé en mode test' : 'Retour au gratuit'); vCompte(); });
-  $('#ac-exp').onclick = () => copy(JSON.stringify(S, null, 2), 'Données copiées');
-  $('#ac-out').onclick = () => { S.auth = false; save(true); paintTop(); toast('Déconnecté'); go('radar'); };
-  $('#ac-del').onclick = () => modal(`<h2>Tout effacer ?</h2><p>Ton compte, tes scans, tes maquettes et ton suivi seront supprimés de cet appareil.</p><div class="ap-row"><button class="btn" type="button" id="del-ok" style="background:#ff8f7a;border-color:#ff8f7a">Tout effacer</button><button class="btn ghost" type="button" data-close>Annuler</button></div>`,
-    (m, close) => { m.querySelector('#del-ok').onclick = () => { try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { } S = JSON.parse(JSON.stringify(DEF)); ROADS = null; close(); paintTop(); toast('Tout est effacé'); go('radar'); }; });
+  const tt = $('#ac-test'); if (tt) tt.addEventListener('change', e => { S.plan = e.target.checked ? 'pro' : 'free'; applyLocks(); save(true); paintTop(); toast(e.target.checked ? 'Pro activé en mode test' : 'Retour au gratuit'); vCompte(); });
+  $('#ac-exp').onclick = () => copy(JSON.stringify({ compte: S.user, prix: S.prefs, commerces: S.leads }, null, 2), 'Données copiées');
+  $('#ac-out').onclick = () => { if (online) logout(); else { S.auth = false; save(true); paintTop(); toast('Déconnecté'); go('radar'); } };
+  $('#ac-del').onclick = () => online
+    ? modal(`<h2>Supprimer ton compte ?</h2><p>Ton compte, tes commerces, tes maquettes et ton suivi seront <b>définitivement supprimés</b>. ${pro ? 'Ton abonnement Pro sera résilié tout de suite, sans remboursement du mois en cours. ' : ''}C'est irréversible.</p><div class="ap-row"><button class="btn" type="button" id="del-ok" style="background:#ff8f7a;border-color:#ff8f7a">Supprimer définitivement</button><button class="btn ghost" type="button" data-close>Annuler</button></div>`,
+      (m, close) => { m.querySelector('#del-ok').onclick = async ev => { ev.target.disabled = true; const r = await cloud.deleteAccount(); if (!r.ok) { ev.target.disabled = false; toast('La suppression a échoué. Réessaie ou écris-nous.'); return; } close(); await logout(true); toast('Ton compte est supprimé'); }; })
+    : modal(`<h2>Tout effacer ?</h2><p>Ton compte, tes scans, tes maquettes et ton suivi seront supprimés de cet appareil.</p><div class="ap-row"><button class="btn" type="button" id="del-ok" style="background:#ff8f7a;border-color:#ff8f7a">Tout effacer</button><button class="btn ghost" type="button" data-close>Annuler</button></div>`,
+      (m, close) => { m.querySelector('#del-ok').onclick = () => { try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { } S = JSON.parse(JSON.stringify(DEF)); ROADS = null; close(); paintTop(); toast('Tout est effacé'); go('radar'); }; });
 }
 
 /* ================= MENTIONS ================= */
@@ -880,3 +1023,30 @@ window.PopApp = {
   scan(q) { pendingQ = q; if (route() === 'radar') render('radar'); else location.hash = 'radar'; }
 };
 if (window.__appOpen) openApp(route());
+
+/* ---------------- démarrage du compte en ligne ---------------- */
+const rerender = () => { paintTop(); if (ROOT.classList.contains('on')) render(route()); };
+(async () => {
+  await cloud.init();
+  if (!C.ready) return; // aperçu local : rien ne change
+  if (C.user) await afterLogin();
+  else if (S.auth) { S.auth = false; save(true); } // ancienne session de la bêta (compte sur l'appareil)
+  rerender();
+  cloud.onChange(async () => {
+    if (C.user) await afterLogin();
+    if (C.recovery) { if (route() !== 'compte') location.hash = 'compte'; setTimeout(newPasswordModal, 300); }
+    rerender();
+  });
+  // retour de la page de paiement Stripe
+  const q = new URLSearchParams(location.search), pay = q.get('paiement');
+  if (pay) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (pay === 'annule') toast('Paiement annulé : rien n\'a été débité');
+    else if (pay === 'ok' && C.user) {
+      toast('Paiement reçu, activation de Pro…');
+      for (let i = 0; i < 12 && !isPro(); i++) { await new Promise(r => setTimeout(r, 1500)); await cloud.refresh(); }
+      applyLocks(); rerender();
+      toast(isPro() ? 'Bienvenue dans Devanture Pro' : 'Paiement reçu. Pro s\'active dans un instant : recharge la page si besoin.');
+    }
+  }
+})();

@@ -3,7 +3,13 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "@vercel/blob": ">=0.27.0",
-    "sharp": "^0.34.0"
+    "sharp": "^0.34.0",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "esbuild": "^0.28.2"
   }
 }
