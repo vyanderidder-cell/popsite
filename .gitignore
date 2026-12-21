@@ -1,0 +1,10 @@
+blender/frames*/
+blender/preview*/
+blender/assets/
+blender/render.log
+blender/render-*.log
+blender/queue-log.txt
+blender/mode.txt
+blender/*.blend1
+blender/__pycache__/
+.claude/

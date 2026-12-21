@@ -3,224 +3,307 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Devanture · Trouve les commerces sans site autour de toi</title>
-<meta name="description" content="Devanture repère les commerces sans site autour de toi, fabrique leur site de démonstration en un clic et te dit quoi dire en passant la porte. Gratuit pour commencer.">
-<meta name="theme-color" content="#070d1a">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070d1a'/%3E%3Crect x='11' y='8' width='10' height='14' rx='1.5' fill='%23ffb547'/%3E%3Crect x='7' y='22' width='18' height='2.5' rx='1' fill='%239fb0cc'/%3E%3C/svg%3E">
+<title>Devanture · Ta ville cache des clients</title>
+<meta name="description" content="Devanture repère les commerces sans site autour de toi, fabrique leur site en un clic et te dit quoi dire en passant la porte. Gratuit pour commencer.">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305070d'/%3E%3Cpath d='M9 24V12l7-5 7 5v12' fill='none' stroke='%23ffb04a' stroke-width='2'/%3E%3Crect x='13.5' y='16' width='5' height='8' fill='%23ffb04a'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Devanture · Trouve les commerces sans site autour de toi">
-<meta property="og:description" content="Le radar les repère, leur site sort de la vitrine, tu passes le montrer. Gratuit pour commencer.">
+<meta property="og:title" content="Devanture · Ta ville cache des clients">
+<meta property="og:description" content="Le radar les repère, leur site sort de la vitrine, tu passes le montrer.">
 <meta property="og:image" content="https://popsite-pi.vercel.app/img/og.jpg">
-<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:url" content="https://popsite-pi.vercel.app/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://popsite-pi.vercel.app/">
-<link rel="preload" href="fonts/big-shoulders.woff" as="font" type="font/woff" crossorigin>
-<link rel="preload" href="fonts/instrument-sans.woff" as="font" type="font/woff" crossorigin>
-<link rel="modulepreload" href="js/landing.min.js">
+<link rel="stylesheet" href="css/fonts-v3.css">
+<link rel="preload" href="assets/video/poster.jpg?v=f5" as="image">
 <link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/landing.css">
+<link rel="stylesheet" href="css/v3.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body class="is-loading">
-<canvas id="gl" aria-hidden="true"></canvas>
-<div class="edge" aria-hidden="true"></div>
-<div id="scrim" aria-hidden="true"></div>
-<div id="labels" aria-hidden="true"></div>
 
-<div class="loader" id="loader" role="status" aria-live="polite">
-  <span class="mark"><i aria-hidden="true"></i>Devanture</span>
-  <span class="meter" aria-hidden="true"></span>
-  <p><span id="pct">0</span> %</p>
+<!-- ouverture -->
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="intro-top"><span class="mono" data-scramble>DEVANTURE — SYSTÈME DE REPÉRAGE</span><span class="mono">V.3 / 2026</span></div>
+  <div class="intro-word"><span>D</span><span>e</span><span>v</span><span>a</span><span>n</span><span>t</span><span>u</span><span>r</span><span>e</span></div>
+  <div class="intro-bot">
+    <span class="mono intro-msg">La ville s'allume</span>
+    <button class="mono intro-skip" id="intro-skip" type="button" hidden>Entrer →</button>
+    <span class="intro-count"><b id="pct">000</b><small>%</small></span>
+  </div>
+  <span class="intro-bar"><i id="bar"></i></span>
+  <div class="curtain c1"></div><div class="curtain c2"></div>
 </div>
+<p class="sr" role="status" id="sr-load">Chargement</p>
 
-<header class="top">
-  <a class="mark" href="#top"><i aria-hidden="true"></i>Devanture</a>
-  <nav aria-label="Navigation principale">
-    <a href="#pop">La maquette</a>
-    <a href="#outil">L'outil</a>
-    <a href="#tarif">Tarif</a>
-    <a href="#connexion">Connexion</a>
-    <a class="btn small" href="#radar">Scanner ma ville</a>
+<!-- film -->
+<div class="stage" aria-hidden="true">
+  <video id="film" muted playsinline preload="none" poster="assets/video/poster.jpg?v=f5" data-src="assets/video/voyage.mp4?v=f5" data-src-m="assets/video/voyage-m.mp4?v=f5"></video>
+  <div class="vignette"></div>
+  <canvas id="grain"></canvas>
+  <div class="frame">
+    <span class="fc tl"></span><span class="fc tr"></span><span class="fc bl"></span><span class="fc br"></span>
+    <span class="mono f-a"><i class="rec"></i><span data-scramble>REC · BALAYAGE 1,2 KM</span></span>
+    <span class="mono f-b" id="clock">21:47:03 — HEURE BLEUE</span>
+    <span class="mono f-c"><b id="hud-n">00</b> commerces sans site</span>
+    <span class="mono f-d">46.583°N · 4.753°E · <b id="hud-p">000</b></span>
+  </div>
+</div>
+<div id="cursor" aria-hidden="true"><i></i><span id="cursor-label"></span></div>
+
+<header class="nav">
+  <a class="logo" href="#top" aria-label="Devanture, haut de page"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 26V12l9-6 9 6v14" /><rect x="13" y="16" width="6" height="10" /></svg><span>Devanture</span></a>
+  <nav class="nav-mid" aria-label="Sections">
+    <a href="#methode" data-cursor="Lire">Méthode</a>
+    <a href="#outil" data-cursor="Voir">Outil</a>
+    <a href="#prix" data-cursor="Voir">Prix</a>
   </nav>
+  <div class="nav-end">
+    <a class="link-sm" href="#connexion">Connexion</a>
+    <a class="pill magnet" href="#radar" data-cursor="Go"><span>Scanner ma ville</span><i aria-hidden="true">→</i></a>
+    <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="menu"><span></span><span></span><b class="sr">Menu</b></button>
+  </div>
 </header>
 
-<main id="top">
-  <section class="hero" aria-labelledby="h-hero">
-    <h1 id="h-hero"><span class="n" id="count">22</span> commerces autour de toi n'ont pas de site.</h1>
-    <p class="lede">Devanture les repère sur la carte, fabrique leur site de démonstration en un clic et te dit quoi dire en passant la porte.</p>
-    <div class="find-wrap">
-      <form class="find" data-scan role="search" aria-label="Scanner ma ville">
-        <label class="sr" for="ville-hero">Ta ville ou ton code postal</label>
-        <input id="ville-hero" name="ville" type="text" autocomplete="address-level2" placeholder="Ta ville ou ton code postal">
-        <button class="btn" type="submit">Scanner ma ville</button>
-      </form>
-      <p class="scan-msg" role="status"></p>
-    </div>
-    <p class="fine">Gratuit pour commencer, sans carte bancaire. Village de démonstration, commerces fictifs.</p>
-    <div class="readout" aria-hidden="true">
-      <span class="sweep"><i></i>Radar en cours</span>
-      <span>Rayon de 1,2 km</span>
-      <span><b id="n-all">31</b> commerces analysés</span>
-      <span class="hot"><b id="n-none">0</b> sans site</span>
-    </div>
-  </section>
+<div class="menu" id="menu" hidden>
+  <div class="menu-bg"></div>
+  <nav aria-label="Menu principal">
+    <a href="#top"><small>00</small>Accueil</a>
+    <a href="#methode"><small>01</small>La méthode</a>
+    <a href="#outil"><small>02</small>L'outil</a>
+    <a href="#prix"><small>03</small>Le prix</a>
+    <a href="#questions"><small>04</small>Questions</a>
+    <a href="#radar"><small>05</small>Lancer le radar</a>
+  </nav>
+  <div class="menu-foot mono"><a href="#connexion">Connexion</a><a href="guide-trouver-des-clients-site-internet">Guide gratuit</a><a href="#mentions">Mentions</a></div>
+</div>
 
-  <section class="chap" id="repere" aria-labelledby="h-repere">
-    <div class="pin">
-      <div class="spot">
-        <h2 id="h-repere">Chaque lumière qui s'allume est un client possible.</h2>
-        <p>Le radar lit la carte de ta zone et garde les commerces qui n'ont aucun site : garages, coiffeurs, restos, artisans.</p>
-        <article class="card" aria-label="Exemple de commerce repéré">
-          <header><h3>Garage Perrin</h3><span>à 350 m</span></header>
-          <dl>
-            <dt>Activité</dt><dd>Mécanique auto</dd>
-            <dt>Adresse</dt><dd>12 rue des Tanneurs</dd>
-            <dt>Téléphone</dt><dd>Connu</dd>
-            <dt>Site web</dt><dd class="none">Aucun</dd>
-          </dl>
-          <p class="fine">Tout le village le connaît. Sur Google, il n'existe pas.</p>
-        </article>
+<aside class="index" aria-label="Chapitres du film">
+  <a href="#ch1" data-i="0"><b>01</b><span>Repérer</span></a>
+  <a href="#ch2" data-i="1"><b>02</b><span>Choisir</span></a>
+  <a href="#ch3" data-i="2"><b>03</b><span>Fabriquer</span></a>
+  <a href="#ch4" data-i="3"><b>04</b><span>Vendre</span></a>
+  <span class="index-line"><i id="index-fill"></i></span>
+</aside>
+
+<main id="top">
+  <section id="voyage" aria-label="Présentation">
+    <div class="chap hero" data-at="0,0.1">
+      <p class="eyebrow mono"><i></i><span data-scramble>Le radar à commerces sans site</span></p>
+      <h1 class="display" data-lines>Ta ville cache<br><em>des clients</em><br>qui t'attendent.</h1>
+      <div class="hero-row">
+        <div class="hero-act">
+          <p class="lede">Devanture repère les commerces sans site autour de toi, fabrique leur site en un clic et te dit quoi dire en passant la porte.</p>
+          <form class="scan scan-hero" data-scan role="search" aria-label="Scanner ma ville">
+            <label class="sr" for="ville-hero">Ta ville ou ton code postal</label>
+            <span class="mono scan-pre">›</span>
+            <input id="ville-hero" name="ville" type="text" autocomplete="address-level2" placeholder="Ville ou code postal">
+            <button class="pill" type="submit"><span>Scanner</span><i aria-hidden="true">→</i></button>
+          </form>
+          <p class="scan-msg mono" role="status"></p>
+          <p class="trust mono"><span>Gratuit</span><span>Sans carte bancaire</span><span>Vrais commerces (OpenStreetMap)</span></p>
+        </div>
+        <a class="orb magnet" href="#ch1" data-cursor="Voir" aria-label="Découvrir comment ça marche">
+          <svg viewBox="0 0 200 200" aria-hidden="true"><defs><path id="ring" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs><text><textPath href="#ring">ENTRE DANS LA VILLE · COMMENT ÇA MARCHE · ENTRE DANS LA VILLE · </textPath></text></svg>
+          <span>↓</span>
+        </a>
+      </div>
+      <p class="hint mono"><span></span>Fais défiler pour entrer dans la ville · <a href="#methode">ou passe directement à la méthode</a></p>
+    </div>
+
+    <div class="chap left" id="ch1" data-at="0.14,0.34">
+      <span class="ghost">01</span>
+      <p class="eyebrow mono"><i></i>Repérer</p>
+      <h2 class="display" data-lines>Chaque lumière ambre<br>est un commerce<br><em>sans site.</em></h2>
+      <p class="lede">Le radar lit la carte de ta zone et garde ceux que Google ne connaît pas : garages, coiffeurs, restos, artisans.</p>
+    </div>
+
+    <div class="chap right" id="ch2" data-at="0.40,0.6">
+      <span class="ghost">02</span>
+      <p class="eyebrow mono"><i></i>Choisir</p>
+      <h2 class="display" data-lines>On descend<br><em>dans la rue.</em></h2>
+      <article class="card tilt" aria-label="Exemple de commerce repéré">
+        <span class="glare"></span>
+        <header><span class="mono tag">FICHE · 07/23</span><span class="badge">Aucun site</span></header>
+        <h3>Garage Perrin</h3>
+        <dl>
+          <div><dt class="mono">Activité</dt><dd>Mécanique auto</dd></div>
+          <div><dt class="mono">Adresse</dt><dd>12 rue des Tanneurs</dd></div>
+          <div><dt class="mono">Distance</dt><dd>350 m</dd></div>
+          <div><dt class="mono">Potentiel</dt><dd class="meter"><i style="--w:.86"></i></dd></div>
+        </dl>
+        <p class="fine">Tout le village le connaît. Sur Google, il n'existe pas.</p>
+      </article>
+    </div>
+
+    <div class="chap left pop" id="ch3" data-at="0.64,0.82">
+      <span class="ghost">03</span>
+      <p class="eyebrow mono"><i></i>Fabriquer</p>
+      <h2 class="display" data-lines>Un clic. Son site<br><em>sort de la vitrine.</em></h2>
+      <p class="lede">Nom, adresse, horaires, photos : Devanture monte un site complet. Le gérant voit son propre site avant même d'avoir dit oui.</p>
+      <div class="phone tilt" aria-hidden="true">
+        <span class="glare"></span>
+        <div class="ph">
+          <div class="ph-url">garage-perrin.fr</div>
+          <div class="ph-hero"><small>Depuis 1987</small><b>Garage<br>Perrin</b><span>Prendre RDV</span></div>
+          <div class="ph-grid"><i></i><i></i><i></i></div>
+          <div class="ph-lines"><i></i><i></i><i></i></div>
+          <div class="ph-map"><b></b></div>
+        </div>
       </div>
     </div>
+
+    <div class="chap end" id="ch4" data-at="0.88,1">
+      <p class="eyebrow mono"><i></i>Vendre</p>
+      <h2 class="display huge" data-lines>Tu passes la porte.<br>Tu repars avec<br><em>un client.</em></h2>
+      <a class="pill big magnet" href="#radar" data-cursor="Go"><span>Lancer le radar sur ma ville</span><i aria-hidden="true">→</i></a>
+    </div>
   </section>
 
-  <section class="chap" id="pop" aria-labelledby="h-pop">
-    <div class="pin">
-      <div class="pop-copy">
-        <h2 id="h-pop">Un clic, et son site sort de la vitrine.</h2>
-        <p>Devanture reprend son nom, son adresse et ses horaires, et monte un site complet. Le gérant voit son propre site avant même d'avoir dit oui.</p>
-        <div class="styles">
-          <span id="styles-l">Style du site</span>
-          <div id="styles" role="group" aria-labelledby="styles-l">
-            <button class="chip" type="button" data-style="atelier" aria-pressed="true">Atelier</button>
-            <button class="chip" type="button" data-style="vitrine" aria-pressed="false">Vitrine</button>
-            <button class="chip" type="button" data-style="nuit" aria-pressed="false">Nuit</button>
+  <div class="after">
+    <section class="stats" aria-label="En chiffres">
+      <div><b class="count" data-to="23">0</b><span class="mono">commerces sans site<br>dans la démo</span></div>
+      <div><b class="count" data-to="1">0</b><span class="mono">scan pour<br>les trouver</span></div>
+      <div><b><span class="count" data-to="350">0</span>&nbsp;€</b><span class="mono">un site vendu<br>dans l'exemple</span></div>
+      <div><b><span class="count" data-to="23">0</span>&nbsp;mois</b><span class="mono">de Devanture Pro<br>payés par ce site</span></div>
+    </section>
+
+    <section class="hscroll" id="methode" aria-labelledby="h-methode">
+      <div class="hs-sticky">
+        <div class="hs-head">
+          <p class="eyebrow mono"><i></i>La méthode</p>
+          <h2 id="h-methode" class="display" data-lines>Trois phrases.<br><em>Un client.</em></h2>
+        </div>
+        <div class="hs-track" id="hs-track">
+          <article class="hs-card"><span class="mono">01 / 03 — En entrant</span><p class="quote">« Bonjour, je suis du coin. J'ai vu que vous n'aviez pas de site. »</p><small>Pas de démarchage froid : tu es un voisin qui rend service.</small></article>
+          <article class="hs-card"><span class="mono">02 / 03 — Le téléphone en main</span><p class="quote">« Je vous en ai préparé un. <em>Regardez.</em> »</p><small>La maquette s'ouvre en plein écran, à son nom, avec sa rue.</small></article>
+          <article class="hs-card"><span class="mono">03 / 03 — Pour conclure</span><p class="quote">« S'il vous plaît, il est en ligne <em>cette semaine.</em> »</p><small>Tu fixes ton prix. Devanture ne prend rien sur tes ventes.</small></article>
+          <article class="hs-card end"><p class="quote big">Et tu recommences<br>à la porte <em>d'à côté.</em></p></article>
+        </div>
+        <div class="hs-bar"><i id="hs-fill"></i></div>
+      </div>
+    </section>
+
+    <section class="marquee" aria-hidden="true">
+      <div class="track"><span>Garages</span><i>✦</i><span><em>Coiffeurs</em></span><i>✦</i><span>Boulangeries</span><i>✦</i><span><em>Restos</em></span><i>✦</i><span>Artisans</span><i>✦</i><span><em>Fleuristes</em></span><i>✦</i><span>Garages</span><i>✦</i><span><em>Coiffeurs</em></span><i>✦</i><span>Boulangeries</span><i>✦</i><span><em>Restos</em></span><i>✦</i><span>Artisans</span><i>✦</i><span><em>Fleuristes</em></span><i>✦</i></div>
+    </section>
+
+    <section class="sec" id="outil" aria-labelledby="h-outil">
+      <div class="split">
+        <div class="head">
+          <p class="eyebrow mono"><i></i>L'outil</p>
+          <h2 id="h-outil" class="display" data-lines>Ta liste de clients,<br><em>déjà triée.</em></h2>
+          <p class="lede rv">Chaque scan te sort les commerces sans site, classés par potentiel. Tu vérifies, tu fabriques la maquette, tu suis où tu en es avec chacun.</p>
+        </div>
+        <div class="window rv tilt-soft">
+          <div class="win-top"><span class="dots"><i></i><i></i><i></i></span><span class="mono">devanture.app/radar · Cormatin 71460</span></div>
+          <div class="tabs" role="tablist" aria-label="Vues de l'outil">
+            <button class="tab" role="tab" id="tab-liste" aria-controls="p-liste" aria-selected="true" type="button">Commerces trouvés <b>23</b></button>
+            <button class="tab" role="tab" id="tab-maq" aria-controls="p-maq" aria-selected="false" type="button" tabindex="-1">Mes maquettes <b>3</b></button>
+            <span class="tab-ink" id="tab-ink"></span>
+          </div>
+          <div role="tabpanel" id="p-liste" aria-labelledby="tab-liste" class="panel">
+            <ul class="rows">
+              <li><span class="mono n">01</span><div><b>Garage Perrin</b><small>Mécanique auto · 350 m</small></div><span class="meter"><i style="--w:.86"></i></span><span class="st amber">Aucun site</span></li>
+              <li><span class="mono n">02</span><div><b>La Table d'Odile</b><small>Restaurant · 120 m</small></div><span class="meter"><i style="--w:.8"></i></span><span class="st amber">Aucun site</span></li>
+              <li><span class="mono n">03</span><div><b>Coiffure Mylène</b><small>Salon de coiffure · 210 m</small></div><span class="meter"><i style="--w:.62"></i></span><span class="st amber">Aucun site</span></li>
+              <li class="locked" aria-hidden="true"><span class="mono n">04</span><div><b>•••••••• ••••</b><small>Boucherie · 180 m</small></div><span class="meter"><i style="--w:.6"></i></span><span class="st">Pro</span></li>
+              <li class="locked" aria-hidden="true"><span class="mono n">05</span><div><b>••••• ••••••••</b><small>Fleuriste · 260 m</small></div><span class="meter"><i style="--w:.5"></i></span><span class="st">Pro</span></li>
+            </ul>
+            <div class="unlock"><span>Gratuit : <b>3 commerces visibles</b> sur 23.</span><a class="link-sm" href="#prix">Débloquer les 20 autres →</a></div>
+          </div>
+          <div role="tabpanel" id="p-maq" aria-labelledby="tab-maq" class="panel" hidden>
+            <ul class="rows">
+              <li><span class="mono n">01</span><div><b>Garage Perrin</b><small>Maquette « Atelier »</small></div><span></span><span class="st green">Vendue · 350 €</span></li>
+              <li><span class="mono n">02</span><div><b>La Table d'Odile</b><small>Maquette « Nuit »</small></div><span></span><span class="st blue">Montrée · à relancer</span></li>
+              <li><span class="mono n">03</span><div><b>Coiffure Mylène</b><small>Maquette « Vitrine »</small></div><span></span><span class="st">À montrer</span></li>
+            </ul>
           </div>
         </div>
-        <p class="ready-url" aria-hidden="true"><i></i>Adresse du site <b id="pop-url">garage-perrin.fr</b></p>
-        <a class="textlink" href="#exemples">Voir six autres maquettes</a>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="sec" id="pitch" aria-labelledby="h-pitch">
-    <div class="head">
-      <h2 id="h-pitch">Tu entres, tu montres, tu repars avec un client.</h2>
-    </div>
-    <ol class="say">
-      <li><span>« Bonjour, je suis du coin. J'ai vu que vous n'aviez pas de site. »</span></li>
-      <li><span>« Je vous en ai préparé un, regardez. »<small>Tu tends ton téléphone, la maquette s'ouvre en plein écran.</small></span></li>
-      <li><span>« S'il vous plaît, il est en ligne cette semaine. »<small>Tu fixes ton prix. Devanture ne prend rien sur tes ventes.</small></span></li>
-    </ol>
-  </section>
-
-  <section class="sec" id="outil" aria-labelledby="h-outil">
-    <div class="head">
-      <h2 id="h-outil">Ta liste de clients, déjà triée.</h2>
-      <p>Chaque scan te sort les commerces sans site, classés par potentiel. Tu vérifies, tu fabriques la maquette, tu suis où tu en es avec chacun.</p>
-    </div>
-    <div class="tool">
-      <div class="tabs" role="tablist" aria-label="Vues de l'outil">
-        <button class="tab" role="tab" id="tab-liste" aria-controls="p-liste" aria-selected="true" type="button">Commerces trouvés</button>
-        <button class="tab" role="tab" id="tab-maq" aria-controls="p-maq" aria-selected="false" type="button" tabindex="-1">Mes maquettes</button>
-      </div>
-      <div role="tabpanel" id="p-liste" aria-labelledby="tab-liste">
-        <div class="scroll">
-          <table>
-            <thead><tr><th>Commerce</th><th>Potentiel</th><th>Distance</th><th>Site</th><th><span class="sr">Action</span></th></tr></thead>
-            <tbody>
-              <tr><td><strong>Garage Perrin</strong><small>Mécanique auto</small></td><td><span class="pot" aria-label="Potentiel 3 sur 3"><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="n">350 m</td><td><span class="none-tag">Aucun</span></td><td><a class="mini" href="#pop">Voir la maquette</a></td></tr>
-              <tr><td><strong>La Table d'Odile</strong><small>Restaurant</small></td><td><span class="pot" aria-label="Potentiel 3 sur 3"><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="n">120 m</td><td><span class="none-tag">Aucun</span></td><td><a class="mini" href="#pop">Voir la maquette</a></td></tr>
-              <tr><td><strong>Coiffure Mylène</strong><small>Salon de coiffure</small></td><td><span class="pot" aria-label="Potentiel 2 sur 3"><i class="on"></i><i class="on"></i><i></i></span></td><td class="n">210 m</td><td><span class="none-tag">Aucun</span></td><td><a class="mini" href="#pop">Voir la maquette</a></td></tr>
-              <tr class="locked" aria-hidden="true"><td><strong>•••••••• ••••••</strong><small>Boucherie</small></td><td><span class="pot"><i class="on"></i><i class="on"></i><i></i></span></td><td class="n">180 m</td><td>—</td><td></td></tr>
-              <tr class="locked" aria-hidden="true"><td><strong>•••••••••• •••••</strong><small>Menuisier</small></td><td><span class="pot"><i class="on"></i><i class="on"></i><i></i></span></td><td class="n">640 m</td><td>—</td><td></td></tr>
-            </tbody>
-          </table>
+    <section class="sec" id="ia" aria-labelledby="h-ia">
+      <div class="split rev">
+        <div class="head">
+          <p class="eyebrow mono"><i></i>Après le oui</p>
+          <h2 id="h-ia" class="display" data-lines>Ton IA construit<br><em>le vrai site.</em></h2>
+          <p class="lede rv">Devanture écrit le prompt complet à partir de la maquette validée. Tu le colles dans Claude Code, Codex ou Lovable, et le site se construit.</p>
         </div>
-        <div class="unlock"><span>Version gratuite : <b>3 commerces visibles</b> sur 22. Les 19 autres se débloquent avec Pro.</span><a class="btn small ghost" href="#tarif">Voir le tarif</a></div>
-      </div>
-      <div role="tabpanel" id="p-maq" aria-labelledby="tab-maq" hidden>
-        <div class="mk-cards">
-          <article class="mk"><div class="thumb t1">Garage Perrin<i></i></div><h3>Garage Perrin</h3><span class="state sold">Vendue</span></article>
-          <article class="mk"><div class="thumb t2">La Table d'Odile<i></i></div><h3>La Table d'Odile</h3><span class="state shown">Montrée, à relancer</span></article>
-          <article class="mk"><div class="thumb t3">Coiffure Mylène<i></i></div><h3>Coiffure Mylène</h3><span class="state">À montrer</span></article>
-        </div>
-      </div>
-    </div>
-    <p class="fine tool-note">Exemple d'écran, données fictives.</p>
-  </section>
-
-  <section class="sec" id="ia" aria-labelledby="h-ia">
-    <div class="split">
-      <div class="head">
-        <h2 id="h-ia">Après le oui, ton IA construit le vrai site.</h2>
-        <p>Devanture écrit le prompt complet à partir de la maquette validée. Tu le colles dans Claude Code, Codex ou Lovable, et le site se construit.</p>
-      </div>
-      <div class="prompt">
-        <header><span>Prompt de construction</span><button class="btn ghost small" id="copy" type="button">Copier le prompt</button></header>
-<pre id="prompt-text">Construis le site vitrine de <em>« Garage Perrin »</em>,
-mécanique auto, <em>12 rue des Tanneurs</em>.
+        <div class="window term rv">
+          <div class="win-top"><span class="dots"><i></i><i></i><i></i></span><span class="mono">prompt-garage-perrin.md</span><button class="link-sm" id="copy" type="button">Copier</button></div>
+<pre id="prompt-text" class="mono" data-type>Construis le site vitrine de « Garage Perrin »,
+mécanique auto, 12 rue des Tanneurs.
 Reprends la maquette validée : palette, textes, sections.
 Pages : Accueil, Services, Horaires, Contact.
-Mobile d'abord. Bouton <em>« Prendre RDV »</em> sur chaque page.</pre>
+Mobile d'abord. Bouton « Prendre RDV » sur chaque page.</pre>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="sec" id="tarif" aria-labelledby="h-tarif">
-    <div class="head">
-      <h2 id="h-tarif">Un site vendu paie ton année.</h2>
-      <p>Un seul site vendu 350 €, c'est presque deux ans de Devanture Pro. Le reste est pour toi.</p>
-    </div>
-    <div class="plans">
-      <article class="plan">
-        <h3>Gratuit</h3>
-        <p class="price">0 €</p>
-        <ul><li>1 scan de zone par mois</li><li>3 commerces visibles par scan</li><li>1 maquette par mois</li><li>Sans carte bancaire</li></ul>
-        <a class="btn ghost" href="#inscription">Créer mon compte</a>
-      </article>
-      <article class="plan pro">
-        <h3>Pro</h3>
-        <p class="price">14,99 € <small>par mois</small></p>
-        <ul><li>Tous les commerces de chaque scan</li><li>60 scans et 100 maquettes par mois</li><li>3 styles de maquette</li><li>Mode boutique : la maquette en plein écran sur ton téléphone</li><li>Prompt de construction pour ton IA</li><li>Suivi de chaque commerce : à montrer, montrée, vendue</li></ul>
-        <a class="btn" href="#tarifs">Passer Pro</a>
-      </article>
-    </div>
-  </section>
+    <section class="sec" id="prix" aria-labelledby="h-prix">
+      <p class="eyebrow mono"><i></i>Le prix</p>
+      <h2 id="h-prix" class="display" data-lines>Un site vendu<br><em>paie ton année.</em></h2>
+      <div class="plans">
+        <article class="plan glow rv">
+          <header><h3>Gratuit</h3><span class="mono">pour essayer</span></header>
+          <p class="price">0<small>€</small></p>
+          <ul><li>1 scan de zone par mois</li><li>3 commerces visibles par scan</li><li>1 maquette par mois</li><li>Sans carte bancaire</li></ul>
+          <a class="pill ghost magnet" href="#inscription" data-cursor="Go"><span>Créer mon compte</span><i aria-hidden="true">→</i></a>
+        </article>
+        <article class="plan pro glow rv">
+          <span class="ribbon mono">Le plus pris</span>
+          <header><h3>Pro</h3><span class="mono">pour vendre</span></header>
+          <p class="price">14<small>,99 € / mois</small></p>
+          <ul><li>Tous les commerces de chaque scan</li><li>60 scans et 100 maquettes par mois</li><li>3 styles de maquette</li><li>Mode boutique plein écran</li><li>Prompt de construction pour ton IA</li><li>Suivi : à montrer, montrée, vendue</li></ul>
+          <a class="pill magnet" href="#tarifs" data-cursor="Go"><span>Passer Pro</span><i aria-hidden="true">→</i></a>
+        </article>
+      </div>
+    </section>
 
-  <section class="sec" id="questions" aria-labelledby="h-faq">
-    <div class="head"><h2 id="h-faq">Ce qu'on nous demande.</h2></div>
-    <div class="faq">
-      <details open><summary>C'est pour qui ?</summary><p>Pour tous ceux qui veulent vendre des sites aux commerçants du coin : étudiants, freelances, créateurs qui débutent. Pas besoin de savoir coder, ni d'avoir déjà des clients.</p></details>
-      <details><summary>D'où viennent les commerces ?</summary><p>D'OpenStreetMap, la carte libre et collaborative. Chaque résultat a un bouton pour vérifier sur Google avant de te déplacer.</p></details>
-      <details><summary>Et si le commerce a déjà un site ?</summary><p>Ça arrive, la carte n'est pas toujours à jour. Tu vérifies en un clic et tu le retires de ta liste.</p></details>
-      <details><summary>Je ne sais pas coder, ça marche quand même ?</summary><p>Oui. Devanture te donne la maquette et le prompt. C'est ton IA qui construit le site : Claude Code, Codex ou Lovable.</p></details>
-      <details><summary>Combien vendre un site ?</summary><p>C'est toi qui fixes ton prix. Devanture ne prend rien sur tes ventes.</p></details>
-      <details><summary>Je peux arrêter quand je veux ?</summary><p>Oui, l'abonnement Pro est sans engagement.</p></details>
-    </div>
-  </section>
+    <section class="sec" id="questions" aria-labelledby="h-faq">
+      <div class="split faq-split">
+        <div class="head">
+          <p class="eyebrow mono"><i></i>Questions</p>
+          <h2 id="h-faq" class="display" data-lines>Ce qu'on<br><em>nous demande.</em></h2>
+        </div>
+        <div class="faq">
+          <details><summary><span class="mono">01</span>C'est pour qui ?<i></i></summary><div class="ans"><p>Pour tous ceux qui veulent vendre des sites aux commerçants du coin : étudiants, freelances, créateurs qui débutent. Pas besoin de savoir coder, ni d'avoir déjà des clients.</p></div></details>
+          <details><summary><span class="mono">02</span>D'où viennent les commerces ?<i></i></summary><div class="ans"><p>D'OpenStreetMap, la carte libre et collaborative. Chaque résultat a un bouton pour vérifier sur Google avant de te déplacer.</p></div></details>
+          <details><summary><span class="mono">03</span>Et si le commerce a déjà un site ?<i></i></summary><div class="ans"><p>Ça arrive, la carte n'est pas toujours à jour. Tu vérifies en un clic et tu le retires de ta liste.</p></div></details>
+          <details><summary><span class="mono">04</span>Je ne sais pas coder, ça marche ?<i></i></summary><div class="ans"><p>Oui. Devanture te donne la maquette et le prompt. C'est ton IA qui construit le site : Claude Code, Codex ou Lovable.</p></div></details>
+          <details><summary><span class="mono">05</span>Combien vendre un site ?<i></i></summary><div class="ans"><p>C'est toi qui fixes ton prix. Devanture ne prend rien sur tes ventes.</p></div></details>
+          <details><summary><span class="mono">06</span>Je peux arrêter quand je veux ?<i></i></summary><div class="ans"><p>Oui, l'abonnement Pro est sans engagement.</p></div></details>
+        </div>
+      </div>
+    </section>
 
-  <section class="final" id="essai" aria-labelledby="h-final">
-    <h2 id="h-final">Lance le radar sur ta ville.</h2>
-    <div class="find-wrap">
-      <form class="find" data-scan role="search" aria-label="Scanner ma ville">
+    <section class="final" id="essai" aria-labelledby="h-final">
+      <p class="eyebrow mono"><i></i>À toi</p>
+      <h2 id="h-final" class="display giant" data-lines>Allume<br><em>ta ville.</em></h2>
+      <form class="scan" data-scan role="search" aria-label="Scanner ma ville">
         <label class="sr" for="ville">Ta ville ou ton code postal</label>
+        <span class="mono scan-pre">›</span>
         <input id="ville" name="ville" type="text" autocomplete="address-level2" placeholder="Ex. 71460 ou Cluny">
-        <button class="btn" type="submit">Scanner</button>
+        <button class="pill" type="submit"><span>Scanner</span><i aria-hidden="true">→</i></button>
       </form>
-      <p class="scan-msg" role="status"></p>
-    </div>
-  </section>
+      <p class="scan-msg mono" role="status"></p>
+      <p class="fine">Gratuit pour commencer, sans carte bancaire. Village du film : décor de démonstration, commerces fictifs.</p>
+    </section>
+
+    <footer>
+      <div class="foot-top">
+        <nav class="mono"><a href="#radar">Radar</a><a href="#exemples">Exemples</a><a href="guide-trouver-des-clients-site-internet">Guide</a><a href="#tarifs">Tarifs</a><a href="#aide">Aide</a><a href="#mentions">Mentions légales</a></nav>
+        <span class="mono">Film rendu dans Blender, image par image.</span>
+      </div>
+      <div class="wordmark" aria-hidden="true">Devanture</div>
+    </footer>
+  </div>
 </main>
-<footer>
-  <span class="mark"><i aria-hidden="true"></i>Devanture</span>
-  <a href="#radar">Radar</a><a href="#exemples">Exemples</a><a href="guide-trouver-des-clients-site-internet">Guide</a><a href="#tarifs">Tarifs</a><a href="#aide">Aide</a><a href="#mentions">Mentions légales</a>
-</footer>
 <div id="app"></div>
 <script type="module" src="js/app/app.js"></script>
-<script type="module" src="js/landing.min.js"></script>
+<script type="module" src="js/v3.js"></script>
 </body>
 </html>
